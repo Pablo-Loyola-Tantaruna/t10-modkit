@@ -96,6 +96,34 @@ The frame of every server-drawn page, such as the console and `auth-server`'s ac
 | `AccountLink(account, back)` | The account page, coming back to `back` |
 | `ValidTheme(theme)` | `system`, `light` or `dark` |
 
+### `mcpserver`
+
+The server side of MCP over Streamable HTTP for every t10 server in Go (since v0.18.0): one `POST` per message, no session and no stream, for clients of `2026-07-28` and of `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`, at one address. It wraps the official Go SDK, which is the only place t10 imports it, and shows no type of it. The rules it keeps, for a server in any language, are the workspace's `contracts/mcp`.
+
+```go
+mux.Handle("POST /mcp", mcpserver.New(mcpserver.Options{
+	Name: "t10-knowledge", Version: "1",
+	Admit: func(w http.ResponseWriter, r *http.Request, m *mcpserver.Message) (context.Context, bool) {
+		if m.Method != "tools/call" { return r.Context(), true } // listing needs no token here
+		who, ok := s.agent(w, r)                                 // writes its own 401 or 403
+		return withCaller(r.Context(), who), ok
+	},
+	Tools: s.listed, // each a map as MCP lists it
+	Call:  s.call,   // a tool's result as MCP writes one, or mcpserver.UnknownTool
+}))
+```
+
+| Name | Does |
+| --- | --- |
+| `Options{Name, Title, Version, Instructions, Public, MaxBody, Admit, Tools, Call, Resources, Read}` | What a server offers. `Admit` runs once the message is read and its headers agree with it, and before anything about what it asks for is said; to refuse, or to answer the request itself as a proxy does, it writes the answer and returns false. Its context reaches the other functions. `Public` marks lists as cacheable by anyone, only for a server whose lists are the same for everyone. `MaxBody` is 64 KiB when 0 |
+| `New(Options)`, `ServeHTTP`, `ServeStdio(ctx, in, out)` | The server. Lists and results go out as given: order, `annotations`, `_meta` and large integers unchanged. A request with an `Origin` gets `403`, and every answer `Cache-Control: no-store`. A panic in a tool is a JSON-RPC error, and a caller who leaves cancels the context |
+| `UnknownTool`, `UnknownResource` | The `-32602` errors for a name the server doesn't have |
+| `Parse(body) (*Message, *Error)` | Reads one message as every t10 server does. A body in which a member of the message, of `params` or of `_meta` appears twice, or twice but for case, is refused, since two readers could take different values |
+| `Message{Body, ID, Method, Params, Name, Arguments, Meta, Version}` | `IsCurrent(header)` says whether it's a `2026-07-28` request, and `CheckHeaders(header)` whether `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` say what the body says. ai-gateway checks with it before policy |
+| `Current`, `Versions`, `HeaderVersion`, `HeaderMethod`, `HeaderName`, `HeaderParamPrefix`, `MetaVersion`, `Code…` | The versions, the headers, and the JSON-RPC error codes |
+| `EncodeHeader(value)`, `DecodeHeader(value)` | A value that isn't plain ASCII, in the specification's Base64 form |
+| `WriteError(w, status, id, *Error)`, `WriteUnknownMethod(w, m, current)` | Those errors, for a proxy that refuses a request itself |
+
 ### `docsmcp`
 
 Serves the image's own docs to coding agents over MCP at `/docs/mcp`, as the workspace's [docs contract](../../contracts/docs/README.md) describes. It serves only docs whose front matter says `audience: consumer` and that aren't records, because the route takes no token.
@@ -306,7 +334,7 @@ The flows are the registry's: confirming applies under the person's current righ
 
 ### `module`
 
-What every business module's service answers, for modules made from t10-template: `/healthz`, `/readyz`, `/v1/module`, `/v1/access`, `/v1/me/nav`, `/v1/notifications`, its tools at `/mcp`, and its web app's sign-in and frame. A person's token and an agent's delegated token are checked against auth-server, and the person's standing is read fresh on every request. It moved here from the template's kit (t10kit) with its API unchanged, and is built on this repo's packages: error bodies from `httpjson`, the session cookie's sealing and the calls to auth-server from `websession`, pages in `frame`, MCP versions from `docsmcp`, and the service token and members from `people`.
+What every business module's service answers, for modules made from t10-template: `/healthz`, `/readyz`, `/v1/module`, `/v1/access`, `/v1/me/nav`, `/v1/notifications`, its tools at `/mcp`, and its web app's sign-in and frame. A person's token and an agent's delegated token are checked against auth-server, and the person's standing is read fresh on every request. It moved here from the template's kit (t10kit) with its API unchanged, and is built on this repo's packages: error bodies from `httpjson`, the session cookie's sealing and the calls to auth-server from `websession`, pages in `frame`, MCP from `mcpserver`, and the service token and members from `people`.
 
 | Name | Does |
 | --- | --- |
