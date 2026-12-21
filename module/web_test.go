@@ -8,13 +8,15 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
 
 // fakeAuth is auth-server's person-facing API, as a module's web app calls it. It records each
-// call's body by path.
+// call's body by path. A page asks for several things at once, so the record has a lock.
 func fakeAuth(t *testing.T) (*httptest.Server, map[string]string) {
 	t.Helper()
+	var mu sync.Mutex
 	got := map[string]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok" {
@@ -22,7 +24,9 @@ func fakeAuth(t *testing.T) (*httptest.Server, map[string]string) {
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
 		got[r.Method+" "+r.URL.Path] = string(body)
+		mu.Unlock()
 		switch r.Method + " " + r.URL.Path {
 		case "POST /v1/me/browser-logout":
 			Reply(w, 200, map[string]string{"ticket": "tkt"})
