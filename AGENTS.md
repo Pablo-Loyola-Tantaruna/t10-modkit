@@ -1,6 +1,6 @@
 # AGENTS.md
 
-For coding agents working in this repo. Shared Go and web plumbing for t10 modules and web apps: people, ids, page, websession, frame, docsmcp, pgdb, telemetry, httpjson, ontology, textsearch, groups, module, svcauth, feed, events, config, verifier, and the web kit.
+For coding agents working in this repo. Shared Go and web plumbing for t10 modules and web apps: people, ids, page, websession, frame, mcpserver, docsmcp, pgdb, telemetry, httpjson, ontology, textsearch, groups, module, svcauth, feed, events, config, verifier, and the web kit.
 
 ## Build and test
 
@@ -20,6 +20,7 @@ make ci        # what CI runs
 ## Rules
 
 - Consumers carry snapshots, never an import of this checkout: after a change, run the workspace's `scripts/sync-modkit.sh` and commit the snapshot in each consumer that uses the package: each carries only the packages it imports. Its web-kit loop overwrites `web/src/kit` in workbench, so check that diff first.
+- Only `mcpserver` imports the MCP SDK, and none of its exported names use an SDK type: a new SDK release is then a change to one package.
 - No business rule belongs here, only cross-cutting code.
 - Its docs have no server: `t10-docs` serves them.
 - A route change updates `docs/api.md` (and `docs/openapi.yaml` where there is one) in the same change.

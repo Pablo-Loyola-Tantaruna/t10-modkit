@@ -9,8 +9,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/tactenai/t10-modkit/docsmcp"
-	"github.com/tactenai/t10-modkit/httpjson"
+	"github.com/tactenai/t10-modkit/mcpserver"
 )
 
 // Tool is one agent tool. Run gets the person the agent acts for, never the agent's own rights.
@@ -62,74 +61,47 @@ func Schema(required []string, properties map[string]any) map[string]any {
 // The tools side of MCP over Streamable HTTP, with no session and no stream. Harnesses reach
 // it only through ai-gateway-tools, with a delegated token for the person they act for.
 
-const (
-	rpcParseError     = -32700
-	rpcMethodNotFound = -32601
-	rpcInvalidParams  = -32602
-)
-
-type rpcMessage struct {
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
-}
-
-// Listing needs no token: harnesses list at startup with no user, and the list holds
-// nothing about a tenant. Calling one needs the person's delegated token.
-func (m *Module) mcp(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	// For harnesses through the gateway only, never for pages.
-	if r.Header.Get("Origin") != "" {
-		httpjson.Error(w, 403, "forbidden", "")
-		return
-	}
-	var message rpcMessage
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&message) != nil {
-		rpcError(w, 400, nil, rpcParseError, "the body isn't a JSON-RPC message")
-		return
-	}
-	if message.ID == nil {
-		w.WriteHeader(202)
-		return
-	}
-	switch message.Method {
-	case "initialize":
-		// The protocol versions are docsmcp's, the ones every t10 server speaks.
-		rpcResult(w, message.ID, map[string]any{"protocolVersion": docsmcp.Negotiate(message.Params), "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]any{"name": m.Service, "version": "1"}})
-	case "ping":
-		rpcResult(w, message.ID, map[string]any{})
-	case "tools/list":
-		listed := []map[string]any{}
-		for _, t := range m.tools() {
-			entry := map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.Schema,
-				"annotations": map[string]any{"readOnlyHint": t.ReadOnly}}
-			if len(t.Meta) > 0 {
-				entry["_meta"] = t.Meta
+// mcp serves the tools at /mcp.
+func (m *Module) mcp() *mcpserver.Server {
+	return mcpserver.New(mcpserver.Options{
+		Name: m.Service, Version: "1", Admit: m.admit,
+		Tools: func(context.Context) ([]map[string]any, error) {
+			listed := []map[string]any{}
+			for _, t := range m.tools() {
+				entry := map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.Schema,
+					"annotations": map[string]any{"readOnlyHint": t.ReadOnly}}
+				if len(t.Meta) > 0 {
+					entry["_meta"] = t.Meta
+				}
+				listed = append(listed, entry)
 			}
-			listed = append(listed, entry)
-		}
-		rpcResult(w, message.ID, map[string]any{"tools": listed})
-	case "tools/call":
-		m.call(w, r, message)
-	default:
-		rpcError(w, 200, message.ID, rpcMethodNotFound, "unknown method")
-	}
+			return listed, nil
+		},
+		Call: m.call,
+	})
 }
 
-func (m *Module) call(w http.ResponseWriter, r *http.Request, message rpcMessage) {
-	var params struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	}
-	if json.Unmarshal(message.Params, &params) != nil {
-		rpcError(w, 200, message.ID, rpcInvalidParams, "params aren't valid")
-		return
+// admitted is what admit found out about a tool call.
+type admitted struct {
+	caller Caller
+	// tool is nil for a tool the module doesn't have.
+	tool *Tool
+	// unavailable says the person's access couldn't be checked.
+	unavailable bool
+}
+
+type admittedKey struct{}
+
+// admit checks a tool call's token before anything says whether the tool exists.
+// Listing needs none: harnesses list at startup with no user, and the list holds
+// nothing about a tenant.
+func (m *Module) admit(w http.ResponseWriter, r *http.Request, message *mcpserver.Message) (context.Context, bool) {
+	if message.Method != "tools/call" {
+		return r.Context(), true
 	}
 	tools := m.tools()
-	i := slices.IndexFunc(tools, func(t Tool) bool { return t.Name == params.Name })
-	// Check the token before saying whether the tool exists: for an unknown one, against the
-	// first tool's action.
+	i := slices.IndexFunc(tools, func(t Tool) bool { return t.Name == message.Name })
+	// For an unknown tool, check against the first tool's action.
 	action := m.ID + ":read"
 	if i >= 0 {
 		action = tools[i].Action
@@ -139,49 +111,44 @@ func (m *Module) call(w http.ResponseWriter, r *http.Request, message rpcMessage
 	c, err := m.Access.Agent(r.Context(), r.Header.Get("Authorization"), action)
 	if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrForbidden) {
 		Refuse(w, err)
-		return
+		return nil, false
 	}
-	if err != nil {
-		rpcResult(w, message.ID, toolFailure("unavailable", "this person's access couldn't be checked; try again shortly"))
-		return
+	a := admitted{caller: c, unavailable: err != nil}
+	if i >= 0 {
+		a.tool = &tools[i]
 	}
-	if i < 0 {
-		rpcError(w, 200, message.ID, rpcInvalidParams, "unknown tool")
-		return
+	return context.WithValue(r.Context(), admittedKey{}, a), true
+}
+
+func (m *Module) call(ctx context.Context, name string, args json.RawMessage) (any, error) {
+	a, ok := ctx.Value(admittedKey{}).(admitted)
+	if !ok || a.unavailable {
+		return toolFailure("unavailable", "this person's access couldn't be checked; try again shortly"), nil
 	}
-	if tools[i].result != nil {
-		rpcResult(w, message.ID, tools[i].result(r.Context(), c, params.Arguments))
-		return
+	if a.tool == nil {
+		return nil, mcpserver.UnknownTool
 	}
-	out, err := tools[i].Run(r.Context(), c, params.Arguments)
+	if a.tool.result != nil {
+		return a.tool.result(ctx, a.caller, args), nil
+	}
+	out, err := a.tool.Run(ctx, a.caller, args)
 	if errors.Is(err, ErrBadArguments) {
-		rpcResult(w, message.ID, toolFailure("invalid_arguments", "check the arguments against the tool's schema; don't repeat the same call"))
-		return
+		return toolFailure("invalid_arguments", "check the arguments against the tool's schema; don't repeat the same call"), nil
 	}
 	if err != nil {
-		slog.Error("tool failed", "tool", params.Name, "error", err)
-		rpcResult(w, message.ID, toolFailure("unavailable", "the "+m.ID+" module couldn't answer; try again shortly"))
-		return
+		slog.Error("tool failed", "tool", name, "error", err)
+		return toolFailure("unavailable", "the "+m.ID+" module couldn't answer; try again shortly"), nil
 	}
 	encoded, err := json.Marshal(out)
 	if err != nil {
-		rpcResult(w, message.ID, toolFailure("internal_error", "something went wrong"))
-		return
+		return toolFailure("internal_error", "something went wrong"), nil
 	}
 	// Marked as data, since people wrote the text in it. json.Marshal escapes <, so the text
 	// can't close the tag.
-	rpcResult(w, message.ID, map[string]any{"content": []map[string]any{{"type": "text",
-		"text": "<module_record module=\"" + m.ID + "\">\n" + string(encoded) + "\n</module_record>"}}})
+	return map[string]any{"content": []map[string]any{{"type": "text",
+		"text": "<module_record module=\"" + m.ID + "\">\n" + string(encoded) + "\n</module_record>"}}}, nil
 }
 
 func toolFailure(code, text string) map[string]any {
 	return map[string]any{"isError": true, "content": []map[string]any{{"type": "text", "text": code + ": " + text}}}
-}
-
-func rpcResult(w http.ResponseWriter, id json.RawMessage, result any) {
-	Reply(w, 200, map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
-}
-
-func rpcError(w http.ResponseWriter, status int, id json.RawMessage, code int, message string) {
-	Reply(w, status, map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message}})
 }

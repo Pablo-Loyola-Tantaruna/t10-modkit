@@ -42,7 +42,7 @@ func (m *Module) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /readyz", Readyz(m.Ping, m.Access.Ready))
 	mux.HandleFunc("GET /v1/module", m.manifest)
 	mux.HandleFunc("GET /v1/access", m.access)
-	mux.HandleFunc("POST /mcp", m.mcp)
+	mux.Handle("POST /mcp", m.mcp())
 	mux.HandleFunc("GET /v1/me/nav", m.nav)
 	mux.HandleFunc("GET /v1/notifications", m.notifications)
 	mux.HandleFunc("POST /v1/notifications/read", m.markRead)
