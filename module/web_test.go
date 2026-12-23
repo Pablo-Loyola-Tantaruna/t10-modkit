@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/tactenai/t10-modkit/frame"
 )
 
 // fakeAuth is auth-server's person-facing API, as a module's web app calls it. It records each
@@ -181,10 +183,17 @@ func TestPageWearsTheFrame(t *testing.T) {
 	page := w.Body.String()
 	// modkit's frame: language and theme are chosen on the account page, so the menu
 	// has no switch for them (design decision 4 of merge-module-kits). The routes stay.
-	for _, want := range []string{`data-theme="dark"`, "首页", `href="/t/ten_acme/setup"`, "Ada", "退出登录", "return_to="} {
+	for _, want := range []string{`data-theme="dark"`, "首页", `href="/t/ten_acme/setup"`, "Ada", "退出登录", "return_to=", `<a class="brand-logo" href="/t/ten_acme/"`, `title="客户"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
+	}
+	// The switcher replaces the Apps block.
+	if strings.Contains(page, "rail-apps") {
+		t.Error("page has an Apps block")
+	}
+	if logo := do(mux, httptest.NewRequest("GET", frame.LogoPath, nil)); logo.Code != http.StatusOK || logo.Header().Get("Content-Type") != "image/png" {
+		t.Errorf("logo: %d", logo.Code)
 	}
 
 	req = withSession(t, m, "POST", "/frame/theme", "tok")

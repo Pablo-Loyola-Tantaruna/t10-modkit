@@ -17,14 +17,16 @@ import (
 )
 
 // A module's web app drawn on the server, in the frame every t10 app wears (t10kit/frame):
-// the rail with its own sections, the same Apps list as Workbench, and the account menu with
+// the rail with the logo and the app's name, which opens the same app switcher as Workbench's,
+// its own sections, and the account menu with
 // language, theme, Account and Sign out. Language and theme are the person's, saved with
 // auth-server, so they match whatever they chose in any other app.
 //
-// An app's pages are under /t/<tenant>/: Workbench and auth-server's Apps list open it there,
+// An app's pages are under /t/<tenant>/: Workbench's and auth-server's switchers open it there,
 // and each Section's To is a path under it. Register mounts what the frame needs:
 // GET /v1/me/nav (this person's sections, which Workbench's menu shows too), POST
-// /frame/language and /frame/theme (the account menu), and GET /signed-out.
+// /frame/language and /frame/theme (the account menu), GET /frame/logo.png (the logo), and
+// GET /signed-out.
 
 // Styles is Workbench's tokens (workbench web/src/kit/app.css), light and dark, and its base
 // elements: headings, links, .card, .rows and .item, buttons (.primary), inputs, .notice and
@@ -93,7 +95,7 @@ type Page struct {
 
 // View is what a page is drawn for: the person, in their language and theme, with the places
 // they can go. View reads it from auth-server as the person; auth-server being slow or down
-// costs the Apps list and the saved choices, never the page.
+// costs the app switcher's places and the saved choices, never the page.
 type View struct {
 	Caller
 	// Lang is "en" or "zh-Hans"; Theme is "system", "light" or "dark".
@@ -160,7 +162,7 @@ func acceptedLang(header string) string {
 
 // frameZh is the frame's words in Chinese, as Workbench and auth-server say them.
 var frameZh = map[string]string{
-	"Apps": "应用", "Workbench": "工作台", "Platform console": "平台控制台", "Account": "账户",
+	"Switch app": "切换应用", "Workbench": "工作台", "Platform console": "平台控制台", "Account": "账户",
 	"Language": "语言", "Theme": "主题", "System": "跟随系统", "Light": "浅色", "Dark": "深色",
 	"Sign out": "退出登录", "Records": "档案", "Setup": "设置",
 	"You're signed out": "你已退出登录", "Sign in again": "重新登录",
@@ -191,7 +193,7 @@ type pageData struct {
 	View
 	App, Home, Theme string
 	Groups           []railGroup
-	Places           []frame.Place
+	Switcher         frame.Switcher
 	Menu             frame.Menu
 }
 
@@ -215,7 +217,7 @@ func (m *Module) Page(w http.ResponseWriter, r *http.Request, v View, p Page) {
 			d.Groups = append(d.Groups, group)
 		}
 	}
-	d.Places = frame.Places(v.homes, v.TenantID, m.ID, v.Zh())
+	d.Switcher = frame.Switcher{Brand: frame.Brand{Label: d.App, Href: base}, Places: frame.Places(v.homes, v.TenantID, m.ID, v.Zh())}
 	detail := v.TenantID
 	if v.homes.Workbench != nil {
 		for _, tn := range v.homes.Workbench.Tenants {

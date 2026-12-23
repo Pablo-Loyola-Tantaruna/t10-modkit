@@ -88,10 +88,12 @@ The frame of every server-drawn page, such as the console and `auth-server`'s ac
 
 | Name | Does |
 | --- | --- |
-| `Templates` | Defines `frame-apps`, `frame-account` and `frame-icon`. Parse it into the page's template set, which must have a `t` function |
-| `CSS` | The rail, Apps list and account menu, in the web kit's tokens |
+| `Templates` | Defines `frame-switcher`, `frame-account` and `frame-icon`. Parse it into the page's template set, which must have a `t` function. `frame-switcher` takes a `Switcher` and draws the rail's top-left: the logo, linking to the app's home, then the app's name, which opens a `<details>` menu of the places when there is somewhere else to go, and is plain otherwise. The page puts it in its brand row, before its own buttons |
+| `CSS` | The rail's top, the app switcher and the account menu, in the web kit's tokens: `rail.css`, a copy of the web kit's own `web/rail.css` (a test holds them equal), then `frame.css`, the rules a `<details>` menu needs. The switcher's look is therefore one set of rules in every app |
+| `Logo`, `LogoPath`, `LogoHandler`, `LogoDataURL` | The t10 mark, the same file as the web kit's `logo.png`. A page serves `LogoHandler` at `LogoPath` (`/frame/logo.png`), where the switcher's logo points, or, where its policy allows only `data:` images, gives the switcher `LogoDataURL` |
+| `Brand`, `Switcher` | The app's name (English; the template translates it) and home, the places, and `LogoURL` (`LogoPath` when empty). `Others()` says whether the name opens a menu |
 | `Homes`, `Tenant`, `App`, `Link` | `auth-server`'s `GET /v1/me/homes` |
-| `Places(homes, tenant, current, zh) []Place` | The Apps list, in the same order in every app |
+| `Places(homes, tenant, current, zh) []Place` | The switcher's places, in the same order in every app |
 | `Menu` | The account menu, with `Initial()`. It offers no language or theme: those are on the account page |
 | `AccountLink(account, back)` | The account page, coming back to `back` |
 | `ValidTheme(theme)` | `system`, `light` or `dark` |
@@ -409,10 +411,10 @@ The JSON bodies of t10's APIs, and the one error body they answer with: `{"error
 | `preferences.ts` | `useSavedPreferences` |
 | `theme.ts` | `useTheme`, `applyTheme`, `applySavedTheme` (the saved preferences' only), `Theme` |
 | `i18n.tsx` | `I18nProvider`, `useI18n`, `useApplyLanguage` (the saved preferences' only), `Language`, `LANGUAGES`. Each app passes its own catalog |
-| `frame.tsx` | `Frame`, `Rail`, `AccountMenu`, `SectionLinks`, `OtherPlaces`, `groupSections`, `sectionCount`, `accountHref`, `focusMenuButton`, `maskIcon`, `Icon`, `NavSection`, `NavGroup`, `NAV`, `RailApp`, `CONSOLE`, `WORKBENCH` |
+| `frame.tsx` | `Frame`, `Rail` (its top is drawn by the frame: the logo, linking to `current.href`, and `current.label`, which opens the app switcher of `apps`; an app gives no markup of its own there), `AccountMenu`, `OtherPlaces`, `groupSections`, `sectionCount`, `accountHref`, `focusMenuButton`, `maskIcon`, `Icon`, `NavSection`, `NavGroup`, `NAV`, `RailApp`, `CONSOLE`, `WORKBENCH` |
 | `command.tsx` | `Palette`, `SearchButton`, `useSearchShortcut`, `SHORTCUT`, `Bell`, `BellItem`, `PaletteEntry` |
 | `ask.tsx` | `AskPanel`, `AskButton`, `AskTransport`, `AskMessage` |
-| `ui.tsx` | `Dialog`, `Menu`, `Segmented`, `Setting`, `Skeleton`, `Empty`, `Avatar`, `CopyButton`, `Logo`, `ErrorBoundary`, `FeedbackProvider`, `useFeedback` |
+| `ui.tsx` | `Dialog`, `Menu`, `Segmented`, `Setting`, `Skeleton`, `Empty`, `Avatar`, `CopyButton`, `Logo` (the kit's own `logo.png`, so an app ships none),  `ErrorBoundary`, `FeedbackProvider`, `useFeedback` |
 | `storage.ts` | `load`, `save` |
 | `layout.ts` | `useMedia`, `navigateOptions`, `RESULTS` |
 | `ontology.ts` | `OntologyClient` (`load`, which also names the modules that list `auto_apply`, `describe`, `search`, `get`, `links`, `resolve`, `validate`, `apply`, `undo`, `undos`, `done`, `proposals`, `confirm`, `dismiss`, `confirmGroup`, `dismissGroup`, the Go client's operations), `workbenchModules`, `splitRef`, `propertiesOf`, `paramsOf`, `typeLabel`, `actionLabel`, `propertyLabel`, `formatValue`, `allowedActions`, `paramValue`, `openValues`, `valueLabel`, `paramChoices`, and the contract's types. Calls go through Workbench's `/api/modules/{id}` or the app's own `/api`, so the page holds no token; errors are `ApiError` with the module's status and code, and the refusal's `errors`, `revision`, `needs` and `allowed` (`OntologyError`) |

@@ -52,6 +52,7 @@ func (m *Module) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /signed-out", m.signedOut)
 	mux.HandleFunc("POST /frame/language", m.savePreference("lang", validLang))
 	mux.HandleFunc("POST /frame/theme", m.savePreference("theme", frame.ValidTheme))
+	mux.HandleFunc("GET "+frame.LogoPath, frame.LogoHandler)
 	if m.Ontology != nil {
 		if err := m.Ontology.Check(); err != nil {
 			panic("the " + m.ID + " ontology: " + err.Error())
